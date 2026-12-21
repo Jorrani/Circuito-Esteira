@@ -1180,8 +1180,8 @@
       const m = link.match(/[?&]list=([A-Za-z0-9_-]+)/);
       return m ? m[1] : null;
     }
-    const m = link.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/([A-Za-z0-9]+)/);
-    return m ? m[1] : null;
+    const m = link.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album)\/([A-Za-z0-9]+)/);
+    return m ? "spotify:" + m[1] + ":" + m[2] : null;
   }
   function setMusicControls() {
     musicToggleBtn.textContent = musicPlaying ? "Pausar música" : "Tocar música";
@@ -1214,7 +1214,7 @@
     if (!id) {
       musicMsg.textContent = service === "youtube"
         ? "Esse link não parece uma playlist do YouTube. Ele precisa ter 'list=' no endereço."
-        : "Esse link não parece uma playlist do Spotify. Copie o link da playlist no app.";
+        : "Esse link não parece uma playlist ou álbum do Spotify. Copie o link no app do Spotify.";
       return;
     }
     saveJSON(STORAGE_MUSIC, { service: service, link: link });
@@ -1248,7 +1248,7 @@
       $("yt-box").hidden = true;
       $("sp-box").hidden = false;
       loadSpotifyApi((IFrameAPI) => {
-        const uri = "spotify:playlist:" + id;
+        const uri = id; // já vem no formato spotify:playlist:ID ou spotify:album:ID
         if (spController) {
           spController.loadUri(uri);
           musicMsg.textContent = "Playlist carregada.";
