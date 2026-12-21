@@ -169,6 +169,17 @@
   @media (prefers-reduced-motion: reduce) { .alert { animation: none; background: #C40000; } }
 
   .footer-note { color: var(--muted); opacity: 0.7; font-size: 12px; text-align: center; margin-top: 8px; }
+  .float-player { position: fixed; right: 12px; bottom: 96px; width: 300px; max-width: calc(100vw - 24px); z-index: 60; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); overflow: hidden; }
+  .fp-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: var(--card2); cursor: move; user-select: none; touch-action: none; font-size: 13px; font-weight: bold; }
+  .fp-body { padding: 6px; }
+  .float-player.min .fp-body { display: none; }
+  .fp-body #yt-box, .fp-body #sp-box { margin: 0; }
+  .fp-body #yt-player iframe { height: 169px !important; margin-top: 0 !important; }
+  .fp-body #sp-player iframe { height: 152px !important; margin-top: 0 !important; }
+  .imc { background: var(--card2); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; border-left: 4px solid var(--accent); }
+  .imc .imc-value { font-family: "Arial Black", Impact, sans-serif; font-size: 20px; color: var(--text); line-height: 1.2; }
+  .imc .imc-class { font-weight: bold; font-size: 13px; margin-top: 2px; }
+  .imc .imc-line { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -183,6 +194,8 @@
     </div>
   </div>
 
+  <button id="btn-imc" class="ghost" type="button" style="width:100%;margin:0 0 10px" hidden>Ver IMC</button>
+  <div id="imc-box" class="imc" hidden></div>
   <p class="note" id="sync-status" style="margin:0 4px 8px"></p>
   <div class="who">
     <span id="who-today">Ainda não definido quem vai hoje.</span>
@@ -360,9 +373,39 @@
     </div>
     <div class="row" style="margin-top:12px">
       <button id="btn-music-toggle" class="solid" type="button">Tocar música</button>
+      <button id="btn-music-pause" class="plain" type="button">Pausar</button>
       <button id="btn-music-next" class="plain" type="button">Próxima música</button>
+      <button id="btn-open-service" class="ghost" type="button">Abrir YouTube</button>
     </div>
     <p class="note" id="music-msg"></p>
+
+    <div id="yt-search" hidden>
+      <label class="label" for="yt-query">Procurar músicas no YouTube</label>
+      <div class="row">
+        <input id="yt-query" type="search" placeholder="Ex.: pagode para treino">
+        <button id="btn-yt-search" class="solid" type="button">Buscar</button>
+      </div>
+      <label class="label" for="yt-key">Chave da API do YouTube (fica só neste aparelho)</label>
+      <div class="row">
+        <input id="yt-key" type="password" placeholder="Cole a chave">
+        <button id="btn-yt-key-save" class="plain" type="button">Salvar chave</button>
+      </div>
+      <p class="note" id="yt-search-msg"></p>
+      <div id="yt-results"></div>
+    </div>
+
+    <div id="sp-help" hidden>
+      <p class="label">Como colocar músicas no Spotify</p>
+      <ol class="note" style="padding-left:20px;line-height:1.7">
+        <li>No app do Spotify, toque em <b>Biblioteca</b>.</li>
+        <li>Toque em <b>+</b>, depois em <b>Playlist</b>, dê um nome (ex.: "Treino esteira") e toque em <b>Criar</b>.</li>
+        <li>Toque em <b>Adicionar música</b>, pesquise a faixa ou o artista e toque no <b>+</b> ao lado de cada música.</li>
+        <li>Toque nos <b>três pontinhos (⋮)</b> da playlist, depois em <b>Configurações da playlist</b> e ative <b>Pública</b>.</li>
+        <li>Toque nos <b>três pontinhos (⋮)</b> de novo, depois em <b>Compartilhar → Copiar link</b>.</li>
+        <li>Volte aqui, escolha <b>Spotify</b>, cole o link no campo e toque em <b>Carregar</b>.</li>
+      </ol>
+      <p class="note">Para trocar de música no Spotify, use o botão de próxima faixa dentro do próprio player.</p>
+    </div>
     <div id="yt-box" hidden><div id="yt-player"></div></div>
     <div id="sp-box" hidden><div id="sp-player"></div></div>
   </details>
@@ -383,7 +426,7 @@
     <h2>Histórico</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Data</th><th>Perfil</th><th>Km</th><th>kcal</th><th>Passos</th><th></th></tr></thead>
+        <thead><tr><th>Data</th><th>Perfil</th><th>Km</th><th>kcal</th><th>Passos</th><th>IMC</th><th></th></tr></thead>
         <tbody id="history-body"></tbody>
       </table>
     </div>
@@ -409,6 +452,15 @@
   </details>
 
   <p class="footer-note">Dados guardados neste navegador. Os números seguem a escala da esteira.</p>
+</div>
+
+<!-- Player flutuante: arrastável e minimizável -->
+<div id="float-player" class="float-player" hidden>
+  <div class="fp-head" id="fp-handle">
+    <span id="fp-title">Player</span>
+    <button id="fp-min" class="ghost" type="button" aria-label="Minimizar player" style="padding:2px 10px;font-size:16px">−</button>
+  </div>
+  <div class="fp-body" id="fp-body"></div>
 </div>
 
 <!-- Barra fixa de controles -->
@@ -438,6 +490,7 @@
   const STORAGE_PARTICIPANTS = "circuito-esteira.participantes";
   const STORAGE_MUSIC = "circuito-esteira.musica";
   const STORAGE_PROGRESS = "circuito-esteira.progresso";
+  const STORAGE_YT_KEY = "circuito-esteira.ytkey";
 
   // ---------- Firebase (Firestore) ----------
   const firebaseConfig = {
@@ -460,7 +513,8 @@
     [STORAGE_PROFILES]: "perfis",
     [STORAGE_HISTORY]: "historico",
     [STORAGE_CIRCUIT]: "circuito",
-    [STORAGE_PARTICIPANTS]: "participantes"
+    [STORAGE_PARTICIPANTS]: "participantes",
+    [STORAGE_YT_KEY]: "youtube"
   };
   const DEFAULT_NAMES = ["Jorrani", "Luiza", "Rivana"];
   const DEFAULT_GENDER = { Jorrani: "m", Luiza: "f", Rivana: "f" };
@@ -532,6 +586,7 @@
     HISTORY = loadJSON(STORAGE_HISTORY, []);
     if (!Array.isArray(HISTORY)) HISTORY = [];
     loadCircuit();
+    ytKeyInput.value = loadJSON(STORAGE_YT_KEY, "") || "";
     rebuildProfileSelect(profileSelect.value || PROFILE_NAMES[0]);
     loadProfile();
     renderHistory();
@@ -962,6 +1017,92 @@
     render();
   });
 
+  // ---------- IMC e peso ideal (adultos, critérios da OMS) ----------
+  // Se a altura for digitada em metros (ex.: 1,87), converte para centímetros
+  function normalizeHeightCm(h) {
+    return h > 0 && h < 3 ? h * 100 : h;
+  }
+  function imcInfo(weightKg, heightCm) {
+    const h = normalizeHeightCm(heightCm) / 100;
+    const imc = weightKg / (h * h);
+    let cls, color;
+    if (imc < 18.5) { cls = "Abaixo do peso"; color = "#3E9BD6"; }
+    else if (imc < 25) { cls = "Peso normal"; color = "#2BD67B"; }
+    else if (imc < 30) { cls = "Sobrepeso"; color = "#FFE066"; }
+    else if (imc < 35) { cls = "Obesidade grau I"; color = "#FF9F1C"; }
+    else if (imc < 40) { cls = "Obesidade grau II"; color = "#FF4D2E"; }
+    else { cls = "Obesidade grau III"; color = "#C44536"; }
+    const idealMin = 18.5 * h * h;
+    const idealMax = 24.9 * h * h;
+    const idealMid = 22 * h * h;
+    const diff = Math.round((weightKg - idealMid) * 10) / 10;
+    let advice;
+    if (Math.abs(diff) < 0.1) {
+      advice = "Você está no peso ideal (IMC 22).";
+    } else if (diff > 0) {
+      advice = "Faltam " + fmtNum(diff) + " kg para perder até o peso ideal (IMC 22).";
+    } else {
+      advice = "Faltam " + fmtNum(-diff) + " kg para ganhar até o peso ideal (IMC 22).";
+    }
+    return {
+      diffMid: diff,
+      imc: imc, cls: cls, color: color,
+      idealMin: Math.round(idealMin * 10) / 10,
+      idealMax: Math.round(idealMax * 10) / 10,
+      idealMid: Math.round(idealMid * 10) / 10,
+      advice: advice
+    };
+  }
+
+  let imcOpen = false;
+  function updateImc() {
+    const box = $("imc-box");
+    const btnImc = $("btn-imc");
+    const w = parseNum(weightInput.value);
+    const hcm = normalizeHeightCm(parseNum(heightInput.value));
+    if (!(w > 0) || !(hcm > 0)) { box.hidden = true; btnImc.hidden = true; return; }
+    btnImc.hidden = false;
+    btnImc.textContent = imcOpen ? "Ocultar IMC" : "Ver IMC";
+    if (w < 20 || w > 400 || hcm < 50 || hcm > 250) {
+      box.hidden = !imcOpen;
+      box.style.borderLeftColor = "#C44536";
+      box.textContent = "Confira os dados: peso entre 20 e 400 kg e altura entre 50 e 250 cm (ex.: 175).";
+      return;
+    }
+    const r = imcInfo(w, hcm);
+    box.hidden = !imcOpen;
+    box.style.borderLeftColor = r.color;
+    box.textContent = "";
+    const value = document.createElement("div");
+    value.className = "imc-value";
+    value.textContent = "IMC " + fmtNum(Math.round(r.imc * 10) / 10);
+    const cls = document.createElement("div");
+    cls.className = "imc-class";
+    cls.style.color = r.color;
+    cls.textContent = r.cls;
+    const ideal = document.createElement("div");
+    ideal.className = "imc-line";
+    ideal.textContent = "IMC ideal: 22 · Peso ideal: " + fmtNum(r.idealMid) + " kg · Faixa saudável: " + fmtNum(r.idealMin) + " a " + fmtNum(r.idealMax) + " kg.";
+    const advice = document.createElement("div");
+    advice.className = "imc-line";
+    advice.style.color = "var(--text)";
+    advice.style.fontWeight = "bold";
+    advice.style.fontSize = "13px";
+    advice.textContent = r.advice;
+    const note = document.createElement("div");
+    note.className = "imc-line";
+    note.style.fontSize = "12px";
+    note.style.color = "#FFE066";
+    note.style.borderTop = "1px solid #23395A";
+    note.style.paddingTop = "8px";
+    note.style.marginTop = "10px";
+    note.textContent = "Critérios da Organização Mundial da Saúde para adultos. O IMC não considera massa muscular; para quem treina bastante, ele pode indicar um valor mais alto do que a realidade. Use como referência, não como diagnóstico.";
+    box.append(value, cls, ideal, advice, note);
+  }
+  $("btn-imc").addEventListener("click", () => { imcOpen = !imcOpen; updateImc(); });
+  weightInput.addEventListener("input", updateImc);
+  heightInput.addEventListener("input", updateImc);
+
   // ---------- Atleta: foto, seletor, peso e altura ----------
   function avatarSrc(name) {
     const p = PROFILES[name];
@@ -991,20 +1132,36 @@
     $("edit-photo-name").textContent = profileSelect.value;
     const bits = [];
     if (p.weight) bits.push(p.weight + " kg");
-    if (p.height) bits.push(p.height + " cm");
+    if (p.height) bits.push(fmtNum(normalizeHeightCm(parseNum(p.height))) + " cm");
     $("ath-sub").textContent = bits.length ? bits.join(" · ") : "Peso e altura não informados";
+    updateImc();
   }
   profileSelect.addEventListener("change", loadProfile);
 
   $("btn-save-profile").addEventListener("click", () => {
-    PROFILES[profileSelect.value] = Object.assign({}, PROFILES[profileSelect.value], {
+    PROFILES[profileSelect.value] = withImc(Object.assign({}, PROFILES[profileSelect.value], {
       weight: weightInput.value.trim(),
       height: heightInput.value.trim()
-    });
+    }));
     const ok = saveJSON(STORAGE_PROFILES, PROFILES);
     $("profile-msg").textContent = ok ? "Perfil de " + profileSelect.value + " salvo." : "Não foi possível salvar neste navegador.";
     loadProfile();
   });
+
+  // Guarda o IMC dentro do perfil (vai junto para a nuvem)
+  function withImc(obj) {
+    const w = parseNum(obj.weight);
+    const h = parseNum(obj.height);
+    if (w > 0 && h > 0) {
+      const r = imcInfo(w, h);
+      obj.imc = Math.round(r.imc * 10) / 10;
+      obj.classeImc = r.cls;
+    } else {
+      obj.imc = null;
+      obj.classeImc = null;
+    }
+    return obj;
+  }
 
   // Trocar ou remover a foto do perfil selecionado
   function setPhoto(dataUrl, msg) {
@@ -1080,7 +1237,7 @@
     if (!name) { msg.textContent = "Informe o nome."; return; }
     if (PROFILE_NAMES.some(n => n.toLowerCase() === name.toLowerCase())) { msg.textContent = "Já existe um usuário com esse nome."; return; }
     if (isNaN(parseNum(weight)) || parseNum(weight) <= 0) { msg.textContent = "Informe o peso atual em kg."; return; }
-    PROFILES[name] = { weight: weight, height: height, gender: gender, photo: pendingPhoto };
+    PROFILES[name] = withImc({ weight: weight, height: height, gender: gender, photo: pendingPhoto });
     PROFILE_NAMES = Object.keys(PROFILES);
     const ok = saveJSON(STORAGE_PROFILES, PROFILES);
     rebuildProfileSelect(name);
@@ -1184,8 +1341,12 @@
     return m ? "spotify:" + m[1] + ":" + m[2] : null;
   }
   function setMusicControls() {
-    musicToggleBtn.textContent = musicPlaying ? "Pausar música" : "Tocar música";
+    musicToggleBtn.textContent = "Tocar música";
     musicNextBtn.hidden = musicService.value !== "youtube";
+    const openBtn = $("btn-open-service");
+    openBtn.textContent = musicService.value === "youtube" ? "Abrir YouTube" : "Abrir Spotify";
+    $("yt-search").hidden = musicService.value !== "youtube";
+    $("sp-help").hidden = musicService.value !== "spotify";
   }
   function loadYouTubeApi(callback) {
     if (window.YT && window.YT.Player) { callback(); return; }
@@ -1210,14 +1371,25 @@
   function loadMusic() {
     const service = musicService.value;
     const link = musicLink.value.trim();
+    if (service === "youtube" && !parsePlaylist(service, link)) {
+      const v = link.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/)([A-Za-z0-9_-]{11})/);
+      if (v) {
+        saveJSON(STORAGE_MUSIC, { service: service, link: link });
+        $("sp-box").hidden = true;
+        $("yt-box").hidden = false;
+        playYouTubeVideo(v[1], -1);
+        return;
+      }
+    }
     const id = parsePlaylist(service, link);
     if (!id) {
       musicMsg.textContent = service === "youtube"
-        ? "Esse link não parece uma playlist do YouTube. Ele precisa ter 'list=' no endereço."
+        ? "Esse link não parece um vídeo ou playlist do YouTube. Copie o link pela busca do YouTube."
         : "Esse link não parece uma playlist ou álbum do Spotify. Copie o link no app do Spotify.";
       return;
     }
     saveJSON(STORAGE_MUSIC, { service: service, link: link });
+    showFloat(service === "youtube" ? "YouTube" : "Spotify");
     musicMsg.textContent = "Carregando playlist...";
     setTimeout(() => {
       const loaded = service === "youtube" ? !!(ytPlayer && ytPlayer.loadPlaylist) : !!(spController || window.spotifyIFrameAPI);
@@ -1264,30 +1436,156 @@
     }
   }
   function toggleMusic() {
-    if (musicService.value === "youtube" && ytPlayer && ytPlayer.getPlayerState) {
-      if (musicPlaying) ytPlayer.pauseVideo(); else ytPlayer.playVideo();
+    if (musicService.value === "youtube" && ytPlayer && ytPlayer.playVideo) {
+      ytPlayer.playVideo();
     } else if (musicService.value === "spotify" && spController) {
-      spController.togglePlay();
+      if (!musicPlaying) spController.togglePlay();
     } else {
-      musicMsg.textContent = "Carregue a playlist primeiro.";
+      musicMsg.textContent = "Carregue a playlist ou escolha um vídeo primeiro.";
       return;
     }
-    musicPlaying = !musicPlaying;
+    musicPlaying = true;
     setMusicControls();
   }
+
+  function pauseMusic() {
+    if (musicService.value === "youtube" && ytPlayer && ytPlayer.pauseVideo) {
+      ytPlayer.pauseVideo();
+    } else if (musicService.value === "spotify" && spController) {
+      if (spController.pause) spController.pause();
+      else if (musicPlaying) spController.togglePlay();
+    } else {
+      musicMsg.textContent = "Carregue a playlist ou escolha um vídeo primeiro.";
+      return;
+    }
+    musicPlaying = false;
+    setMusicControls();
+  }
+  // Busca no YouTube pela API: resultados aparecem na própria página
+  const ytQuery = $("yt-query");
+  const ytKeyInput = $("yt-key");
+  const ytSearchMsg = $("yt-search-msg");
+  const ytResults = $("yt-results");
+  let ytResultIds = [];
+  let ytResultTitles = [];
+  let ytResultIndex = -1;
+  ytKeyInput.value = loadJSON(STORAGE_YT_KEY, "") || "";
+
+  $("btn-yt-key-save").addEventListener("click", () => {
+    const ok = saveJSON(STORAGE_YT_KEY, ytKeyInput.value.trim());
+    ytSearchMsg.textContent = ok ? "Chave salva. Ela fica disponível para toda a família." : "Não foi possível salvar a chave.";
+  });
+
+  function renderYtResults(items) {
+    ytResults.textContent = "";
+    items.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = "rank-row";
+      row.style.gridTemplateColumns = "64px 1fr auto";
+      const thumb = item.snippet.thumbnails && item.snippet.thumbnails.default;
+      const img = document.createElement("img");
+      img.src = thumb ? thumb.url : "";
+      img.alt = "";
+      img.style.width = "64px";
+      img.style.borderRadius = "10px";
+      const title = document.createElement("span");
+      title.className = "rk-name";
+      title.style.fontSize = "14px";
+      title.textContent = item.snippet.title;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "solid";
+      btn.textContent = "Tocar";
+      btn.addEventListener("click", () => playYouTubeVideo(item.id.videoId, idx));
+      row.append(img, title, btn);
+      ytResults.appendChild(row);
+    });
+  }
+
+  async function searchYouTube() {
+    const key = (ytKeyInput.value.trim() || loadJSON(STORAGE_YT_KEY, "") || "").trim();
+    const q = ytQuery.value.trim();
+    if (!key) { ytSearchMsg.textContent = "Cole a chave da API do YouTube e toque em Salvar chave."; return; }
+    if (!q) { ytSearchMsg.textContent = "Digite o que você quer procurar."; return; }
+    ytSearchMsg.textContent = "Buscando...";
+    try {
+      const url = "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10"
+        + "&q=" + encodeURIComponent(q) + "&key=" + encodeURIComponent(key);
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) {
+        ytSearchMsg.textContent = (data.error && data.error.message) || "Erro na busca.";
+        return;
+      }
+      const items = data.items || [];
+      ytResultIds = items.map(i => i.id.videoId);
+      ytResultTitles = items.map(i => i.snippet.title);
+      ytResultIndex = -1;
+      renderYtResults(items);
+      ytSearchMsg.textContent = items.length ? "Toque em Tocar. Quando o vídeo acabar, o próximo resultado toca sozinho." : "Nenhum resultado encontrado.";
+    } catch (e) {
+      ytSearchMsg.textContent = "Não foi possível buscar. Verifique a internet e a chave.";
+    }
+  }
+  $("btn-yt-search").addEventListener("click", searchYouTube);
+  ytQuery.addEventListener("keydown", (e) => { if (e.key === "Enter") searchYouTube(); });
+
+  function playYouTubeVideo(videoId, index) {
+    showFloat("YouTube");
+    $("sp-box").hidden = true;
+    $("yt-box").hidden = false;
+    ytResultIndex = index;
+    loadYouTubeApi(() => {
+      if (ytPlayer && ytPlayer.loadVideoById) {
+        ytPlayer.loadVideoById(videoId);
+      } else {
+        ytPlayer = new YT.Player("yt-player", {
+          height: "315",
+          width: "100%",
+          videoId: videoId,
+          events: {
+            onStateChange: onYtStateChange,
+            onError: (e) => { musicMsg.textContent = "Não foi possível tocar este vídeo (código " + e.data + ")."; }
+          }
+        });
+      }
+      musicPlaying = true;
+      setMusicControls();
+      musicMsg.textContent = "Tocando: " + (ytResultTitles[index] || "vídeo");
+    });
+  }
+
+  // Quando um vídeo da busca termina, toca o próximo resultado
+  function onYtStateChange(e) {
+    if (e.data === 0 && ytResultIndex >= 0 && ytResultIndex < ytResultIds.length - 1) {
+      playYouTubeVideo(ytResultIds[ytResultIndex + 1], ytResultIndex + 1);
+    }
+  }
+
   function nextMusic() {
-    if (musicService.value === "youtube" && ytPlayer && ytPlayer.nextVideo) {
+    if (musicService.value !== "youtube") {
+      musicMsg.textContent = "No Spotify, use o botão de próxima faixa dentro do player.";
+      return;
+    }
+    if (ytResultIndex >= 0 && ytResultIndex < ytResultIds.length - 1) {
+      playYouTubeVideo(ytResultIds[ytResultIndex + 1], ytResultIndex + 1);
+    } else if (ytPlayer && ytPlayer.nextVideo) {
       ytPlayer.nextVideo();
       musicPlaying = true;
       setMusicControls();
     } else {
-      musicMsg.textContent = "No Spotify, use o botão de próxima faixa dentro do player.";
+      musicMsg.textContent = "Busque uma música ou carregue uma playlist primeiro.";
     }
   }
   $("btn-load-music").addEventListener("click", loadMusic);
   musicToggleBtn.addEventListener("click", toggleMusic);
+  $("btn-music-pause").addEventListener("click", pauseMusic);
   musicNextBtn.addEventListener("click", nextMusic);
   musicService.addEventListener("change", setMusicControls);
+  $("btn-open-service").addEventListener("click", () => {
+    const url = musicService.value === "youtube" ? "https://www.youtube.com" : "https://open.spotify.com";
+    window.open(url, "_blank", "noopener");
+  });
 
   // ---------- Resumo, cálculo e registro ----------
   function showSummary() { $("summary").hidden = false; }
@@ -1296,7 +1594,7 @@
     const perfil = profileSelect.value;
     const km = parseNum($("km-input").value);
     const weight = parseNum(weightInput.value);
-    const height = parseNum(heightInput.value);
+    const height = normalizeHeightCm(parseNum(heightInput.value));
     const box = $("result");
     box.textContent = "";
     if (isNaN(weight) || weight <= 0) { box.textContent = "Informe seu peso atual em kg para calcular."; return; }
@@ -1310,7 +1608,18 @@
     const passos = (!isNaN(height) && height > 0 && km > 0) ? Math.round(km * 1000 / (height * 0.415 / 100)) : null;
 
     const id = currentSessionId || Date.now();
-    const entry = { id: id, data: new Date().toISOString(), perfil: perfil, peso: weight, km: Math.round(km * 100) / 100, kcal: kcal, passos: passos };
+    const imcR = (weight > 0 && height > 0) ? imcInfo(weight, height) : null;
+    const entry = {
+      id: id,
+      data: new Date().toISOString(),
+      perfil: perfil,
+      peso: weight,
+      km: Math.round(km * 100) / 100,
+      kcal: kcal,
+      passos: passos,
+      imc: imcR ? Math.round(imcR.imc * 10) / 10 : null,
+      classeImc: imcR ? imcR.cls : null
+    };
     const idx = HISTORY.findIndex(h => h.id === id);
     if (idx >= 0) HISTORY[idx] = entry; else HISTORY.unshift(entry);
     currentSessionId = id;
@@ -1388,7 +1697,7 @@
     $("history-empty").style.display = HISTORY.length ? "none" : "block";
     HISTORY.forEach(h => {
       const tr = document.createElement("tr");
-      [fmtDate(h.data), h.perfil, fmtNum(h.km), String(h.kcal), h.passos != null ? h.passos.toLocaleString("pt-BR") : "–"].forEach(text => {
+      [fmtDate(h.data), h.perfil, fmtNum(h.km), String(h.kcal), h.passos != null ? h.passos.toLocaleString("pt-BR") : "–", h.imc != null ? fmtNum(h.imc) : "–"].forEach(text => {
         const td = document.createElement("td");
         td.textContent = text;
         tr.appendChild(td);
@@ -1549,6 +1858,45 @@
     openEditor();
     editorMsg.textContent = "Circuito padrão restaurado.";
   });
+
+  // ---------- Player flutuante ----------
+  const floatPlayer = $("float-player");
+  const fpHandle = $("fp-handle");
+  const fpMin = $("fp-min");
+  $("fp-body").appendChild($("yt-box"));
+  $("fp-body").appendChild($("sp-box"));
+  function showFloat(title) {
+    floatPlayer.hidden = false;
+    $("fp-title").textContent = title;
+  }
+  fpMin.addEventListener("click", () => {
+    const minimized = floatPlayer.classList.toggle("min");
+    fpMin.textContent = minimized ? "+" : "−";
+  });
+  let dragging = false;
+  let dragDx = 0;
+  let dragDy = 0;
+  fpHandle.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    const r = floatPlayer.getBoundingClientRect();
+    dragDx = e.clientX - r.left;
+    dragDy = e.clientY - r.top;
+    floatPlayer.style.left = r.left + "px";
+    floatPlayer.style.top = r.top + "px";
+    floatPlayer.style.right = "auto";
+    floatPlayer.style.bottom = "auto";
+    dragging = true;
+    fpHandle.setPointerCapture(e.pointerId);
+  });
+  fpHandle.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const x = Math.max(0, Math.min(window.innerWidth - 120, e.clientX - dragDx));
+    const y = Math.max(0, Math.min(window.innerHeight - 48, e.clientY - dragDy));
+    floatPlayer.style.left = x + "px";
+    floatPlayer.style.top = y + "px";
+  });
+  fpHandle.addEventListener("pointerup", () => { dragging = false; });
+  fpHandle.addEventListener("pointercancel", () => { dragging = false; });
 
   // ---------- Início ----------
   loadCircuit();
