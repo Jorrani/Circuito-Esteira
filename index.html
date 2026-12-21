@@ -183,6 +183,7 @@
     </div>
   </div>
 
+  <p class="note" id="sync-status" style="margin:0 4px 8px"></p>
   <div class="who">
     <span id="who-today">Ainda não definido quem vai hoje.</span>
     <button id="btn-who" class="ghost" type="button">Escolher</button>
@@ -427,6 +428,8 @@
   </div>
 </div>
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
   // ---------- Chaves de armazenamento (as mesmas da v3) ----------
   const STORAGE_PROFILES = "circuito-esteira.perfis";
@@ -435,6 +438,30 @@
   const STORAGE_PARTICIPANTS = "circuito-esteira.participantes";
   const STORAGE_MUSIC = "circuito-esteira.musica";
   const STORAGE_PROGRESS = "circuito-esteira.progresso";
+
+  // ---------- Firebase (Firestore) ----------
+  const firebaseConfig = {
+    apiKey: "AIzaSyBXSRR8LO-KRanv07xfKQf3PPppiIeUkFo",
+    authDomain: "circuito-esteira.firebaseapp.com",
+    projectId: "circuito-esteira",
+    storageBucket: "circuito-esteira.firebasestorage.app",
+    messagingSenderId: "1042286415868",
+    appId: "1:1042286415868:web:c16261b632e61adc23ec79"
+  };
+  let db = null;
+  try {
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+  } catch (e) {
+    db = null; // sem internet ou biblioteca bloqueada: a página segue só com os dados do aparelho
+  }
+  // Dados compartilhados entre os aparelhos: cada chave vira um documento em "circuito"
+  const CLOUD_MAP = {
+    [STORAGE_PROFILES]: "perfis",
+    [STORAGE_HISTORY]: "historico",
+    [STORAGE_CIRCUIT]: "circuito",
+    [STORAGE_PARTICIPANTS]: "participantes"
+  };
   const DEFAULT_NAMES = ["Jorrani", "Luiza", "Rivana"];
   const DEFAULT_GENDER = { Jorrani: "m", Luiza: "f", Rivana: "f" };
   // Rostos dos perfis padrão (recortes da foto)
@@ -452,8 +479,66 @@
     catch (e) { return fallback; }
   }
   function saveJSON(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-    catch (e) { return false; }
+    let ok = false;
+    try { localStorage.setItem(key, JSON.stringify(value)); ok = true; }
+    catch (e) { ok = false; }
+    cloudPush(key, value);
+    return ok;
+  }
+
+  // ---------- Sincronização com a nuvem ----------
+  function cloudPush(key, value) {
+    const docName = CLOUD_MAP[key];
+    if (!docName || !db) return;
+    db.collection("circuito").doc(docName)
+      .set({ valor: value === undefined ? null : value })
+      .catch(err => console.warn("Não foi possível salvar na nuvem:", err));
+  }
+
+  async function loadFromCloud() {
+    if (!db) return false;
+    try {
+      const keys = Object.keys(CLOUD_MAP);
+      const snaps = await Promise.all(keys.map(key => db.collection("circuito").doc(CLOUD_MAP[key]).get()));
+      snaps.forEach((snap, i) => {
+        const key = keys[i];
+        if (snap.exists && snap.data().valor !== undefined) {
+          localStorage.setItem(key, JSON.stringify(snap.data().valor));
+        } else {
+          // Primeira vez na nuvem: envia o que já existe neste aparelho
+          cloudPush(key, loadJSON(key, null));
+        }
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Recalcula perfis, histórico e circuito a partir do armazenamento local
+  function hydrateProfiles() {
+    const saved = loadJSON(STORAGE_PROFILES, {});
+    Object.keys(PROFILES).forEach(k => { delete PROFILES[k]; });
+    DEFAULT_NAMES.forEach(n => {
+      PROFILES[n] = Object.assign({ weight: "", height: "", gender: DEFAULT_GENDER[n], photo: AVATARS[n] || "" }, saved[n] || {});
+    });
+    Object.keys(saved).forEach(n => {
+      if (!PROFILES[n]) PROFILES[n] = Object.assign({ weight: "", height: "", gender: "f", photo: "" }, saved[n]);
+    });
+    PROFILE_NAMES = Object.keys(PROFILES);
+  }
+  function hydrateAll() {
+    hydrateProfiles();
+    HISTORY = loadJSON(STORAGE_HISTORY, []);
+    if (!Array.isArray(HISTORY)) HISTORY = [];
+    loadCircuit();
+    rebuildProfileSelect(profileSelect.value || PROFILE_NAMES[0]);
+    loadProfile();
+    renderHistory();
+    renderRankings();
+    showTodayParticipants();
+    openEditor();
+    if (!running && !awaitingDecision && !finished) render();
   }
   function fmtTime(sec) {
     const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
@@ -1485,6 +1570,20 @@
     musicLink.value = savedMusic.link || "";
   }
   setMusicControls();
+
+  // Busca os dados da nuvem e atualiza a tela com eles
+  (async () => {
+    const status = document.getElementById("sync-status");
+    if (!db) { status.textContent = "Sem conexão com a nuvem: usando os dados deste aparelho."; return; }
+    status.textContent = "Sincronizando com a nuvem...";
+    const ok = await loadFromCloud();
+    if (ok) {
+      hydrateAll();
+      status.textContent = "Dados sincronizados com a nuvem.";
+    } else {
+      status.textContent = "Não foi possível sincronizar. Usando os dados deste aparelho.";
+    }
+  })();
 </script>
 </body>
 </html>
