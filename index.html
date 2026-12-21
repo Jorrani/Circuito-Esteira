@@ -384,6 +384,7 @@
       <div class="row">
         <input id="yt-query" type="search" placeholder="Ex.: pagode para treino">
         <button id="btn-yt-search" class="solid" type="button">Buscar</button>
+        <button id="btn-yt-clear" class="plain" type="button">Limpar</button>
       </div>
       <label class="label" for="yt-key">Chave da API do YouTube (fica só neste aparelho)</label>
       <div class="row">
@@ -1529,6 +1530,15 @@
     }
   }
   $("btn-yt-search").addEventListener("click", searchYouTube);
+  $("btn-yt-clear").addEventListener("click", () => {
+    ytQuery.value = "";
+    ytResults.textContent = "";
+    ytSearchMsg.textContent = "";
+    ytResultIds = [];
+    ytResultTitles = [];
+    ytResultIndex = -1;
+    ytQuery.focus();
+  });
   ytQuery.addEventListener("keydown", (e) => { if (e.key === "Enter") searchYouTube(); });
 
   function playYouTubeVideo(videoId, index) {
