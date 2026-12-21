@@ -1524,7 +1524,8 @@
       renderYtResults(items);
       ytSearchMsg.textContent = items.length ? "Toque em Tocar. Quando o vídeo acabar, o próximo resultado toca sozinho." : "Nenhum resultado encontrado.";
     } catch (e) {
-      ytSearchMsg.textContent = "Não foi possível buscar. Verifique a internet e a chave.";
+      ytSearchMsg.textContent = "Não foi possível buscar (" + (e && e.message ? e.message : "erro desconhecido") + "). Verifique a internet e a chave.";
+      console.error("Busca no YouTube falhou:", e);
     }
   }
   $("btn-yt-search").addEventListener("click", searchYouTube);
