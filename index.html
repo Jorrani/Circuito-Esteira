@@ -386,10 +386,21 @@
         <button id="btn-yt-search" class="solid" type="button">Buscar</button>
         <button id="btn-yt-clear" class="plain" type="button">Limpar</button>
       </div>
-      <label class="label" for="yt-key">Chave da API do YouTube (fica só neste aparelho)</label>
+      <label class="label" for="yt-key-select">Chave da API (de quem é)</label>
       <div class="row">
+        <select id="yt-key-select"></select>
+        <button id="btn-yt-key-add" class="plain" type="button">Adicionar</button>
+        <button id="btn-yt-key-del" class="danger" type="button">Excluir</button>
+      </div>
+      <div id="yt-key-form" hidden style="margin-top:10px">
+        <label class="label" for="yt-key-name">Nome de quem instalou a API</label>
+        <input id="yt-key-name" type="text" placeholder="Ex.: Luiza">
+        <label class="label" for="yt-key">Chave da API</label>
         <input id="yt-key" type="password" placeholder="Cole a chave">
-        <button id="btn-yt-key-save" class="plain" type="button">Salvar chave</button>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-yt-key-save" class="solid" type="button">Salvar chave</button>
+          <button id="btn-yt-key-cancel" class="plain" type="button">Cancelar</button>
+        </div>
       </div>
       <p class="note" id="yt-search-msg"></p>
       <div id="yt-results"></div>
@@ -587,7 +598,7 @@
     HISTORY = loadJSON(STORAGE_HISTORY, []);
     if (!Array.isArray(HISTORY)) HISTORY = [];
     loadCircuit();
-    ytKeyInput.value = loadJSON(STORAGE_YT_KEY, "") || "";
+    renderKeySelect();
     rebuildProfileSelect(profileSelect.value || PROFILE_NAMES[0]);
     loadProfile();
     renderHistory();
@@ -1124,13 +1135,29 @@
     });
     if (selected && PROFILES[selected]) profileSelect.value = selected;
   }
+  // Favicon: mostra a foto do perfil selecionado na aba do navegador
+  function setFavicon(url) {
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    link.href = url;
+  }
+
   function loadProfile() {
     const p = PROFILES[profileSelect.value];
     weightInput.value = p.weight;
     heightInput.value = p.height;
     walkerSvg.classList.toggle("is-woman", p.gender !== "m");
     avatarEl.src = avatarSrc(profileSelect.value);
+    setFavicon(avatarSrc(profileSelect.value));
     $("edit-photo-name").textContent = profileSelect.value;
+    // Seleciona automaticamente a chave vinculada ao atleta escolhido
+    const keys = loadKeys();
+    const idx = keys.findIndex(k => String(k.nome).toLowerCase() === profileSelect.value.toLowerCase());
+    renderKeySelect(idx >= 0 ? idx : undefined);
     const bits = [];
     if (p.weight) bits.push(p.weight + " kg");
     if (p.height) bits.push(fmtNum(normalizeHeightCm(parseNum(p.height))) + " cm");
@@ -1464,17 +1491,90 @@
   }
   // Busca no YouTube pela API: resultados aparecem na própria página
   const ytQuery = $("yt-query");
-  const ytKeyInput = $("yt-key");
   const ytSearchMsg = $("yt-search-msg");
   const ytResults = $("yt-results");
   let ytResultIds = [];
   let ytResultTitles = [];
   let ytResultIndex = -1;
-  ytKeyInput.value = loadJSON(STORAGE_YT_KEY, "") || "";
 
+  // Lista de chaves: cada uma com o nome de quem instalou a API
+  function loadKeys() {
+    const v = loadJSON(STORAGE_YT_KEY, []);
+    if (typeof v === "string") return v ? [{ nome: "Família", chave: v }] : [];
+    return Array.isArray(v) ? v : [];
+  }
+  function renderKeySelect(selectIndex) {
+    const sel = $("yt-key-select");
+    const keys = loadKeys();
+    sel.textContent = "";
+    if (!keys.length) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "Nenhuma chave cadastrada";
+      sel.appendChild(o);
+      return;
+    }
+    keys.forEach((k, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = "Chave de " + k.nome;
+      sel.appendChild(o);
+    });
+    if (selectIndex !== undefined && keys[selectIndex]) sel.value = String(selectIndex);
+  }
+  function selectedKey() {
+    const keys = loadKeys();
+    const i = parseInt($("yt-key-select").value, 10);
+    return keys[i] ? keys[i].chave : "";
+  }
+  renderKeySelect();
+
+  $("btn-yt-key-add").addEventListener("click", () => {
+    $("yt-key-form").hidden = false;
+    $("yt-key-name").value = "";
+    $("yt-key").value = "";
+    $("yt-key-name").focus();
+  });
+  $("btn-yt-key-cancel").addEventListener("click", () => { $("yt-key-form").hidden = true; });
   $("btn-yt-key-save").addEventListener("click", () => {
-    const ok = saveJSON(STORAGE_YT_KEY, ytKeyInput.value.trim());
-    ytSearchMsg.textContent = ok ? "Chave salva. Ela fica disponível para toda a família." : "Não foi possível salvar a chave.";
+    const nome = $("yt-key-name").value.trim();
+    const chave = $("yt-key").value.trim();
+    if (!nome || !chave) { ytSearchMsg.textContent = "Preencha o nome de quem instalou e a chave."; return; }
+    const keys = loadKeys();
+    keys.push({ nome: nome, chave: chave });
+    const ok = saveJSON(STORAGE_YT_KEY, keys);
+    renderKeySelect(keys.length - 1);
+    $("yt-key-form").hidden = true;
+    ytSearchMsg.textContent = ok ? "Chave de " + nome + " salva." : "Não foi possível salvar a chave.";
+  });
+
+  // Excluir pede confirmação em dois toques
+  let pendingKeyDel = -1;
+  let pendingKeyTimer = null;
+  $("btn-yt-key-del").addEventListener("click", () => {
+    const keys = loadKeys();
+    const i = parseInt($("yt-key-select").value, 10);
+    if (!keys[i]) { ytSearchMsg.textContent = "Não há chave para excluir."; return; }
+    const btn = $("btn-yt-key-del");
+    if (pendingKeyDel !== i) {
+      pendingKeyDel = i;
+      btn.textContent = "Confirmar";
+      ytSearchMsg.textContent = "Toque de novo em Confirmar para excluir a chave de " + keys[i].nome + ".";
+      clearTimeout(pendingKeyTimer);
+      pendingKeyTimer = setTimeout(() => {
+        pendingKeyDel = -1;
+        btn.textContent = "Excluir";
+      }, 6000);
+      return;
+    }
+    clearTimeout(pendingKeyTimer);
+    pendingKeyDel = -1;
+    btn.textContent = "Excluir";
+    const nome = keys[i].nome;
+    keys.splice(i, 1);
+    saveJSON(STORAGE_YT_KEY, keys);
+    renderKeySelect();
+    ytSearchMsg.textContent = "Chave de " + nome + " excluída.";
   });
 
   function renderYtResults(items) {
@@ -1504,9 +1604,9 @@
   }
 
   async function searchYouTube() {
-    const key = (ytKeyInput.value.trim() || loadJSON(STORAGE_YT_KEY, "") || "").trim();
+    const key = selectedKey();
     const q = ytQuery.value.trim();
-    if (!key) { ytSearchMsg.textContent = "Cole a chave da API do YouTube e toque em Salvar chave."; return; }
+    if (!key) { ytSearchMsg.textContent = "Adicione uma chave da API do YouTube no botão Adicionar."; return; }
     if (!q) { ytSearchMsg.textContent = "Digite o que você quer procurar."; return; }
     ytSearchMsg.textContent = "Buscando...";
     try {
